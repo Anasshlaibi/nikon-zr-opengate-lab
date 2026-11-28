@@ -20,12 +20,12 @@
    - Each frame inside `mdat` (`7,750,656` B in 16:9) wraps a `0x400`-byte `NRAW`/`NRFM`/`NRFH`/`NRTH` header + `"CONTACT_INTOPIX"` `0xFF12` header + **54 vertical `0xFF20` 64-row slices** (`~145,359–145,360` B/slice) terminated by `0xFF11`.
    - Verified against DaVinci Resolve's `REDR3D-x64.dll`: Resolve routes `.mov`-named clips to QuickTime Audio-only and requires a `.R3D` extension to invoke R3D NE decoding. *(Note: the experimental 64-slice `6048×4032` generator patches all container/frame headers, while synthetic slice duplication is still WIP and crashes Resolve on decode.)*
 3. **3:2 Open Gate C Engine & Compiled `Fenestra` `.wlm` Card Module (`zr_open_gate.c`, `zr_opengate_fenestra_module.c`):**
-   - Implements **6K 3:2 (`6048×4032` active / `6060×4040` stored / `1920×1280` preview, `0x7FA0`)** and **4K 3:2 (`4032×2688` active / `4040×2692` stored, `0x7FA1`)** matching `Fenestra`'s `144`-byte `FxCaptureProfile`.
-   - Sizes R3D NE `resource 80` (`1,086,873,600` B = `120 × 9,057,280` B) and caps N-RAW 6K High quality from factor `30` (`9,180,900` B) to factor index `8` = `25` (`7,650,816` B <= `7,763,456` B slot) via AArch64 `ldaxrh`/`stlxrh`.
-   - Tested virtually inside `qemu-system-aarch64 -M nikon-zr-lab` (`run_aarch64_opengate_in_qemu.py`): unpacks compiled `opengate.wlm` via `fx_module_prepare()`, drives all 74 chunks into `Fenestra`'s 15 capture hooks (using mock stock-producer stubs), and verifies RAM reset back to `6048×3402` on simulated battery pull.
+   - Implements **6K 3:2 (`6048×4032` active / `6060×4040` stored / `1920×1280` preview, `0x7FA0`)** matching `Fenestra`'s `144`-byte `FxCaptureProfile`. **4K 3:2 (`0x7FA1`) is currently disabled** until stock 4K records are traced; requesting `0x7FA1` preserves stock `6048×3402` and raises `FX_INTEGRITY`.
+   - Sizes R3D NE `resource 80` (`1,086,873,600` B = `120 × 9,057,280` B) and rejects N-RAW quality indexes exceeding the `7,763,456` B ring slot (returning `0` on `zr_og_nraw_budget_cap()`, capping 6K High to factor index `8` = `25` / `7,650,816` B) via AArch64 `ldaxrh`/`stlxrh`.
+   - Tested virtually inside `qemu-system-aarch64 -M nikon-zr-lab` (`run_aarch64_opengate_in_qemu.py`): builds `opengate.wlm` (`4,260` B) with Fenestra `f1c9e08`, unpacks via `fx_module_prepare()`, drives all **37 chunks (`18,880`-byte 1-mode config)** into mock C1.10 capture hooks, verifies disabled-`0x7FA1` fault handling, and verifies RAM reset back to `6048×3402` on simulated battery pull.
 4. **Nikon ZR `C 2.00` Qualification & Hook Disambiguation (`port_and_verify_c200.py`, `auto_locate_zr_hooks.py`):**
-   - Enforces strict CRC-16/XMODEM, scans `128 KiB` and `384 KiB` code caves across 6 ARM64 xref categories, disambiguates shared-preimage pairs (`raw_source`/`raw_stored` at `+0x80`, `large`/`small` at `+0x320`), and enforces a 5-level equivalence + 4-level provenance gate.
-   - **What is still missing for physical `C 2.00` hardware:** (a) EXPEED 7 AES-256-CTR key/IV + 8-byte digest suffix (BYOK, local only) to decrypt `ZR__0200.bin` (`118,069,856` B, `MAIN` `89,067,221` B), (b) confirming the 15 `C 2.00` hook addresses in Ghidra, and (c) either a RAM-only `C 2.00` USB/card loader or resolving `Fenestra`'s current `DO_NOT_FLASH` warning.
+   - Enforces strict CRC-16/XMODEM, scans `128 KiB` and `384 KiB` code caves across 6 ARM64 xref categories, disambiguates shared-preimage pairs (`raw_source`/`raw_stored` at `+0x80`, `large`/`small` at `+0x320`), and enforces a conservative gate (caps automatic results at `INSTRUCTION_VALIDATED`; never auto-promotes pool literals without verified callers).
+   - **What is still missing before physical `C 2.00` hardware use:** (a) proving whether the R3D path changes physical `3432`-row sensor readout to `4040` (trace `sensor_mode` callers from `C 1.10`/`C 1.11` / `C 2.00`), (b) BYOK local decryption of `ZR__0200.bin` (`118,069,856` B, `MAIN` `89,067,221` B) and manually confirming all 15 `C 2.00` hooks, (c) verifying real encoded 3:2 frame sizes and camera thermals, and (d) resolving `Fenestra`'s current `DO_NOT_FLASH` bricking warning or using a safe RAM-only loader.
 
 ---
 
@@ -45,12 +45,12 @@ Latest saved emulator verification output (with repo, `Fenestra`, and `zr-qemu` 
 
 ---
 
-## Complete Repository Map (All 33 Tracked Files)
+## Complete Repository Map (34 Tracked Files)
 
 ```text
 nikon-zr-opengate-lab/
 ├── Makefile                              # Emulator-only workflow & blocked `flash` target
-├── README.md                             # Project overview, findings & setup
+├── README.md                             # Project overview, findings & safe testing guide
 ├── REVERSE_ENGINEER_HANDOFF.md           # Step-by-step Ghidra 12.2 + zr-qemu RE runbook
 ├── .gitignore                            # Blocks proprietary .bin/.dec/.elf/.key/media commits
 ├── firmware/
@@ -61,11 +61,13 @@ nikon-zr-opengate-lab/
 │   ├── auto_locate_zr_hooks.py           # AArch64 prologue + eDSID + OG_FACTORS + cave locator
 │   ├── find_sensor_tables.py             # Binary scanner for 6048x4032 / 6000x4000 / 6048x3402 tables
 │   ├── our_zr_opengate_result.json       # Verified C1.10/C1.11 hook & 3:2 Open Gate baseline
+│   ├── qemu_aarch64_verification_result.json # Pinned QEMU nikon-zr-lab run output & commit IDs
 │   └── zr_reference_baseline.json        # Reference baseline metadata
 ├── src/patches/
+│   ├── README.md                         # Patch source & DO_NOT_FLASH module notes
 │   ├── opengate_3x2_spec.h               # 144B FxCaptureProfile, sync & R3D/N-RAW pool specs
 │   ├── zr_open_gate.c                    # 3:2 Open Gate engine, ldaxrh/stlxrh sync & budget cap
-│   ├── zr_opengate_fenestra_module.c     # Fenestra SDK EL0 card module (6K/4K 3:2, -> opengate.wlm)
+│   ├── zr_opengate_fenestra_module.c     # Fenestra SDK EL0 card module (6K 3:2 -> opengate.wlm)
 │   ├── zr_c110_pipeline_harness.c        # 15-hook pipeline, virtual .wlm loader & battery-pull harness
 │   └── zr_c200_pipeline_harness.c        # C2.00 5-level hook & 4-level provenance gate harness
 ├── emulator/
@@ -84,19 +86,39 @@ nikon-zr-opengate-lab/
     ├── compare_re_results.py             # Compares pinned reference & C2.00 RE outputs
     └── verify_safety.py                  # Enforces DO_NOT_FLASH & platform-isolation guardrails
 ```
+*(Plus `.gitkeep` placeholders in `emulator/logs/`, `firmware/original/`, and `firmware/unpacked/`.)*
 
 ---
 
-## Quick Verification Commands (100% Zero Risk)
+## How Developers & ZR Owners Can Test Safely
 
+> **Important:** There is **no** safe physical Nikon ZR `C 2.00` flashable Open Gate firmware here. All verification below is strictly **host self-tests, ARM64 QEMU emulation with mocks, stock `.R3D` file parsing, and read-only USB inspection**.
+
+### 1. Run Host / WSL2 Self-Tests (Zero Risk, No Camera Needed)
 ```bash
-# Inside WSL2 Ubuntu (after cloning references/ and building emulator/zr-qemu)
 python3 tools/verify_safety.py
 python3 tools/port_and_verify_c200.py --self-test
 python3 tools/inspect_zr_firmware.py --self-test
 python3 analysis/ghidra/auto_locate_zr_hooks.py --self-test
-python3 tools/run_aarch64_opengate_in_qemu.py
-
-# On Windows PowerShell (with Nikon ZR connected over USB-C in MTP/PTP mode, strictly read-only)
-python tools/probe_zr_usb_readonly.py
+python3 analysis/ghidra/find_sensor_tables.py --self-test
+python3 tools/verify_zr_opengate_live.py
 ```
+
+### 2. Build `opengate.wlm` & Run ARM64 QEMU Verification (`-M nikon-zr-lab`)
+After cloning pinned `Fenestra` (`f1c9e089...`) and building `emulator/zr-qemu` (`a188b372...`, or setting `ZR_QEMU_BIN=/path/to/qemu-system-aarch64`):
+```bash
+python3 tools/run_aarch64_opengate_in_qemu.py
+```
+This builds `opengate.wlm` (`4,260` bytes), uploads the `1`-mode `18,880`-byte config (`37` chunks), checks 6K 3:2 (`6048×4032`) in virtual RAM, verifies requesting disabled 4K `0x7FA1` preserves stock `6048×3402` and raises `FX_INTEGRITY`, and confirms battery-pull resets to `3402`.
+
+### 3. Inspect a Physical Nikon ZR `C 2.00` Over USB-C (Strictly Read-Only, Windows)
+On Windows PowerShell with your Nikon ZR connected via USB-C and powered **ON** in MTP/PTP mode (creates a local `.venv` without touching global Python or camera flash/RAM):
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install comtypes
+.\.venv\Scripts\python.exe tools\probe_zr_usb_readonly.py
+```
+This prints your camera's live firmware version (`Ver. 2.00`), vendor PTP opcodes (`0x1000..0x9FFF`), and whether any Fenestra PTP opcode (`0x95e0`) is exposed.
+
+### 4. Inspect Stock Nikon ZR `.R3D` Footage & Open Research Questions
+Run `python3 tools/verify_real_zr_r3d_headers.py` to inspect `NCTG 0x0200001b` (`6064×4040`) and `NRMT` metadata on stock ZR clips. **Contributions welcome** from anyone legally holding a decrypted `MAIN` binary in Ghidra to help trace `sensor_mode` (`0x4136acdc` in `C 1.10` / `0x4135e9f8` in `C 1.11`) down to readout row count (`3432` vs `4040`) and verify the 15 `C 2.00` hooks.
