@@ -544,6 +544,13 @@ int run_virtual_wlm_card_and_battery_pull_test(
     if (out_cfg_count) *out_cfg_count = g_hooks.configuration->count;
     if (out_cfg_bytes) *out_cfg_bytes = g_hooks.configuration->bytes;
 
+    /* 3C. Requesting disabled 4K (0x7FA1) must preserve stock 16:9 geometry and raise FX_INTEGRITY fault */
+    atomic_store(&g_hooks.mode, 0x7FA1U);
+    uint32_t disabled_geo[27] = {0};
+    if (!fx_c110_capture_geometry(img_ctx, disabled_geo)) return 363;
+    if (disabled_geo[9] != 6048U || disabled_geo[10] != 3402U) return 364;
+    if (atomic_load(&g_hooks.fault) != (uint32_t)FX_INTEGRITY) return 365;
+
     /* 4. Simulate Battery Pull / Power Cycle: clear volatile RAM hook state */
     memset(&g_hooks, 0, sizeof(g_hooks));
     memset(g_config_buf, 0, sizeof(g_config_buf));
