@@ -13,22 +13,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build dependencies (gcc, clang)
+      - name: Install build & AArch64 cross-compile dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc clang binutils-aarch64-linux-gnu
+          sudo apt-get install -y gcc clang gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu
 
       - name: Checkout pinned Fenestra SDK
         run: |
           git clone https://github.com/WonderLantern/Fenestra.git references/Fenestra
           git -C references/Fenestra checkout f1c9e089b3c5ee8ae3461b4ae15761e1024c511c
 
-      - name: Run safety, Python tool, and C harness verification suite
+      - name: Safety & DO_NOT_FLASH guardrails
+        run: python3 tools/verify_safety.py
+
+      - name: C 2.00 qualification harness self-test
+        run: python3 tools/port_and_verify_c200.py --self-test
+
+      - name: Firmware inspector self-test
+        run: python3 tools/inspect_zr_firmware.py --self-test
+
+      - name: AArch64 hook locator & table scanner self-tests
         run: |
-          python3 tools/verify_safety.py
-          python3 tools/port_and_verify_c200.py --self-test
-          python3 tools/inspect_zr_firmware.py --self-test
           python3 analysis/ghidra/auto_locate_zr_hooks.py --self-test
           python3 analysis/ghidra/find_sensor_tables.py --self-test
-          python3 tools/generate_virtual_3x2_r3d_sample.py --self-test
-          python3 tools/verify_zr_opengate_live.py
+
+      - name: 64-slice 3:2 R3D container transform self-test
+        run: python3 tools/generate_virtual_3x2_r3d_sample.py --self-test
+
+      - name: Fenestra 15-hook capture pipeline & ARM64 cross-compile test
+        run: python3 tools/verify_zr_opengate_live.py
