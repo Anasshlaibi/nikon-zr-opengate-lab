@@ -1,10 +1,23 @@
 # Nikon ZR 3:2 Open-Gate Firmware Research Lab
 
+[![Emulator & Safety CI](https://github.com/Anasshlaibi/nikon-zr-opengate-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/Anasshlaibi/nikon-zr-opengate-lab/actions/workflows/ci.yml)
+
 > **WARNING: EMULATOR ONLY — `DO_NOT_FLASH`**
 >
 > This workspace is strictly for offline reverse engineering (Ghidra) and emulation (`WonderLantern/zr-qemu`, `-M nikon-zr-lab`).
 > **NEVER** flash unverified or modified firmware onto physical Nikon ZR hardware. A bad flash or invalid cryptographic signature can permanently brick the camera body.
 > **Platform Isolation:** No Atomos Ninja V / U-Boot / ASFW scripts or binaries exist in this EXPEED 7 RTOS workspace (enforced by [`tools/verify_safety.py`](tools/verify_safety.py)).
+
+---
+
+## Visual Overview: Sensor Envelope & Synthetic `6048×4032` `.R3D` Decode Proof
+
+![Sensor Envelope 3:2 vs 16:9](docs/images/sensor_envelope_3x2_vs_16x9.svg)
+
+| Synthetic `6048×4032` (3:2) `.R3D` Decoded via `R3DSDK 9.1.1` / `REDR3D-x64.dll` (`REDline`) |
+|---|
+| ![Synthetic 6048x4032 REDR3D Decode Preview](docs/images/redr3d_6048x4032_decoded_preview.jpg) |
+| *Synthetic container proof (`generate_virtual_3x2_r3d_sample.py`): synthesized by extending stock 16:9 `54`-slice `ZR_Skin_Tone_Couple.mov` into a `64`-slice (`63×16 + 1×2`-precinct tail) `6060×4040` / `6048×4032` `.R3D` clip and decoded at `--res 4` (`1512×1008`) through REDCINE-X `REDline.exe`. Demonstrates R3D NE 3:2 post-production compatibility; **not** camera-captured Open Gate sensor output.* |
 
 ---
 
@@ -16,13 +29,13 @@
      - `NCTG` Tags `0x0022` / `0x0023`: `6048 × 3402` active
      - `NCTG` Tag `0x0200001b`: `[6, 6064, 4040, 6064, 3416, 0, 312]` — proves the full sensor readout envelope is **`6064 × 4040` (3:2)** with **312 cropped rows top/bottom** in 16:9.
      - `NRMT` `01100100`/`01100101` (`6060 × 3410`) + MakerNote IFD Tag `0x0045` (`[6, 4, 6048, 3402]`).
-2. **Inside Nikon `NR3D` / IntoPIX TICO-RAW Frame Format & DaVinci Resolve `.R3D` Quirk (`generate_virtual_3x2_r3d_sample.py`):**
-   - Each frame inside `mdat` (`7,750,656` B in 16:9) wraps a `0x400`-byte `NRAW`/`NRFM`/`NRFH`/`NRTH` header + `"CONTACT_INTOPIX"` `0xFF12` header + **54 vertical `0xFF20` 64-row slices** (`~145,359–145,360` B/slice) terminated by `0xFF11`.
-   - Verified against DaVinci Resolve's `REDR3D-x64.dll`: Resolve routes `.mov`-named clips to QuickTime Audio-only and requires a `.R3D` extension to invoke R3D NE decoding. *(Note: the experimental 64-slice `6048×4032` generator patches all container/frame headers, while synthetic slice duplication is still WIP and crashes Resolve on decode.)*
+2. **Inside Nikon `NR3D` / IntoPIX TICO-RAW Frame Format & Decoded `6048×4032` `.R3D` Container (`generate_virtual_3x2_r3d_sample.py`):**
+   - Each frame inside `mdat` (`7,750,656` B in 16:9) wraps a `0x400`-byte `NRAW`/`NRFM`/`NRFH`/`NRTH` header + `"CONTACT_INTOPIX"` `0xFF12` picture header (`Hsl = 16` precincts/slice) + **54 vertical `0xFF20` slices** (`53 × 16` precincts + `1 × 5`-precinct tail for `3410` rows) terminated by `0xFF11`.
+   - Fixed 3:2 frame generation keeps untouched `16`-precinct slices (`0..62`), emits an exact **2-precinct tail slice (`63`)** for `4040 = 63 × 64 + 8` rows, sets the 32-bit `mdat` size at `0x80000`, and outputs a `.R3D` filename (since Resolve/`REDR3D-x64.dll` routes `.mov` to audio-only). Verified with REDCINE-X PRO `REDline.exe` (`R3DSDK 9.1.1`) reporting `Source Dimensions: 6048x4032` and rendering all 3 frames (`1512×1008` JPEG at `--res 4`, `9,177,088` B/frame).
 3. **3:2 Open Gate C Engine & Compiled `Fenestra` `.wlm` Card Module (`zr_open_gate.c`, `zr_opengate_fenestra_module.c`):**
    - Implements **6K 3:2 (`6048×4032` active / `6060×4040` stored / `1920×1280` preview, `0x7FA0`)** matching `Fenestra`'s `144`-byte `FxCaptureProfile`. **4K 3:2 (`0x7FA1`) is currently disabled** until stock 4K records are traced; requesting `0x7FA1` preserves stock `6048×3402` and raises `FX_INTEGRITY`.
    - Sizes R3D NE `resource 80` (`1,086,873,600` B = `120 × 9,057,280` B) and rejects N-RAW quality indexes exceeding the `7,763,456` B ring slot (returning `0` on `zr_og_nraw_budget_cap()`, capping 6K High to factor index `8` = `25` / `7,650,816` B) via AArch64 `ldaxrh`/`stlxrh`.
-   - Tested virtually inside `qemu-system-aarch64 -M nikon-zr-lab` (`run_aarch64_opengate_in_qemu.py`): builds `opengate.wlm` (`4,260` B) with Fenestra `f1c9e08`, unpacks via `fx_module_prepare()`, drives all **37 chunks (`18,880`-byte 1-mode config)** into mock C1.10 capture hooks, verifies disabled-`0x7FA1` fault handling, and verifies RAM reset back to `6048×3402` on simulated battery pull.
+   - Tested virtually inside `qemu-system-aarch64 -M nikon-zr-lab` (`run_aarch64_opengate_in_qemu.py`): builds `opengate.wlm` (`4,260` B) with Fenestra `f1c9e08`, unpacks via `fx_module_prepare()`, drives all **37 chunks (`18,880`-byte 1-mode config)** into mock C1.10 capture hooks, verifies buffer canary guards + `4040`-row sensor row-ID patterns in `zr_c110_pipeline_harness.c`, checks disabled-`0x7FA1` fault handling, and verifies RAM reset back to `6048×3402` on simulated battery pull.
 4. **Nikon ZR `C 2.00` Qualification & Hook Disambiguation (`port_and_verify_c200.py`, `auto_locate_zr_hooks.py`):**
    - Enforces strict CRC-16/XMODEM, scans `128 KiB` and `384 KiB` code caves across 6 ARM64 xref categories, disambiguates shared-preimage pairs (`raw_source`/`raw_stored` at `+0x80`, `large`/`small` at `+0x320`), and enforces a conservative gate (caps automatic results at `INSTRUCTION_VALIDATED`; never auto-promotes pool literals without verified callers).
    - **What is still missing before physical `C 2.00` hardware use:** (a) proving whether the R3D path changes physical `3432`-row sensor readout to `4040` (trace `sensor_mode` callers from `C 1.10`/`C 1.11` / `C 2.00`), (b) BYOK local decryption of `ZR__0200.bin` (`118,069,856` B, `MAIN` `89,067,221` B) and manually confirming all 15 `C 2.00` hooks, (c) verifying real encoded 3:2 frame sizes and camera thermals, and (d) resolving `Fenestra`'s current `DO_NOT_FLASH` bricking warning or using a safe RAM-only loader.
@@ -45,14 +58,18 @@ Latest saved emulator verification output (with repo, `Fenestra`, and `zr-qemu` 
 
 ---
 
-## Complete Repository Map (34 Tracked Files)
+## Complete Repository Map (37 Tracked Files)
 
 ```text
 nikon-zr-opengate-lab/
+├── .github/workflows/ci.yml              # GitHub Actions CI (safety + Python + Fenestra C harness)
 ├── Makefile                              # Emulator-only workflow & blocked `flash` target
 ├── README.md                             # Project overview, findings & safe testing guide
 ├── REVERSE_ENGINEER_HANDOFF.md           # Step-by-step Ghidra 12.2 + zr-qemu RE runbook
 ├── .gitignore                            # Blocks proprietary .bin/.dec/.elf/.key/media commits
+├── docs/images/
+│   ├── sensor_envelope_3x2_vs_16x9.svg   # Sensor 6064x4040 envelope vs 16:9 crop diagram
+│   └── redr3d_6048x4032_decoded_preview.jpg # REDR3D 9.1.1 synthetic 6048x4032 decode preview
 ├── firmware/
 │   └── original/MANIFEST.json            # Pinned SHA-256/size metadata (ZR__0200.bin & ZR__0111.bin)
 ├── analysis/ghidra/
@@ -68,7 +85,7 @@ nikon-zr-opengate-lab/
 │   ├── opengate_3x2_spec.h               # 144B FxCaptureProfile, sync & R3D/N-RAW pool specs
 │   ├── zr_open_gate.c                    # 3:2 Open Gate engine, ldaxrh/stlxrh sync & budget cap
 │   ├── zr_opengate_fenestra_module.c     # Fenestra SDK EL0 card module (6K 3:2 -> opengate.wlm)
-│   ├── zr_c110_pipeline_harness.c        # 15-hook pipeline, virtual .wlm loader & battery-pull harness
+│   ├── zr_c110_pipeline_harness.c        # 15-hook pipeline, row-ID/canary guards & .wlm harness
 │   └── zr_c200_pipeline_harness.c        # C2.00 5-level hook & 4-level provenance gate harness
 ├── emulator/
 │   ├── QEMU_HARNESS_GUIDE.md             # EXPEED 7 QEMU setup & register logging guide
@@ -82,7 +99,7 @@ nikon-zr-opengate-lab/
     ├── port_and_verify_c200.py           # 5-stage C2.00 MAIN qualification + CRC-16 + cave xref scan
     ├── inspect_zr_firmware.py            # 608-byte EXPEED 7 header validator, differ & BYOK unpacker
     ├── probe_zr_usb_readonly.py          # Read-only Windows WPD/MTP USB-C probe for Nikon VID_04B0
-    ├── generate_virtual_3x2_r3d_sample.py# Experimental 64-slice 6048x4032 R3D container generator (WIP)
+    ├── generate_virtual_3x2_r3d_sample.py# 64-slice (63x16+1x2 tail) 6048x4032 .R3D container builder
     ├── compare_re_results.py             # Compares pinned reference & C2.00 RE outputs
     └── verify_safety.py                  # Enforces DO_NOT_FLASH & platform-isolation guardrails
 ```
@@ -101,6 +118,7 @@ python3 tools/port_and_verify_c200.py --self-test
 python3 tools/inspect_zr_firmware.py --self-test
 python3 analysis/ghidra/auto_locate_zr_hooks.py --self-test
 python3 analysis/ghidra/find_sensor_tables.py --self-test
+python3 tools/generate_virtual_3x2_r3d_sample.py --self-test
 python3 tools/verify_zr_opengate_live.py
 ```
 

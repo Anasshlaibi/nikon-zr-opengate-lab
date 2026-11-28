@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 440" width="920" height="440">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1.5; rx: 10; }
+      .title { fill: #f0f6fc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 18px; font-weight: 700; }
+      .sub { fill: #8b949e; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12.5px; }
+      .lbl { fill: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; }
+      .dim { fill: #58a6ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; font-weight: 700; }
+      .og { fill: #3fb950; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; font-weight: 700; }
+      .crop { fill: #f85149; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 600; }
+    </style>
+  </defs>
+
+  <rect width="920" height="440" class="bg"/>
+  <text x="28" y="34" class="title">Nikon ZR Sensor Envelope vs. 16:9 Crop &amp; 3:2 Open Gate Target</text>
+  <text x="28" y="54" class="sub">Measured from real Nikon ZR R3D NE (`NCTG 0x0200001b`: [6, 6064, 4040, 6064, 3416, 0, 312]) and verified via REDR3D-x64.dll decode</text>
+
+  <!-- Left panel: Stock 16:9 vs Full Sensor -->
+  <rect x="28" y="74" width="420" height="338" class="card"/>
+  <text x="48" y="102" class="dim">STOCK NIKON ZR 16:9 (`6048 x 3402`)</text>
+  <text x="48" y="120" class="sub">Full sensor envelope: 6064 x 4040 (Top/Bottom 312 rows cropped)</text>
+
+  <!-- Full sensor box scaled 1px = 1/16 -->
+  <!-- 6064/16 = 379, 4040/16 = 252.5 -->
+  <rect x="48" y="138" width="379" height="252" fill="#21262d" stroke="#58a6ff" stroke-width="2" stroke-dasharray="6,4"/>
+  <!-- Cropped top/bottom stripes (312/16 = 19.5) -->
+  <rect x="49" y="139" width="377" height="20" fill="#f85149" fill-opacity="0.22"/>
+  <rect x="49" y="369" width="377" height="20" fill="#f85149" fill-opacity="0.22"/>
+  <text x="148" y="153" class="crop">312 ROWS CROPPED (TOP)</text>
+  <text x="138" y="383" class="crop">312 ROWS CROPPED (BOTTOM)</text>
+
+  <!-- Active 16:9 region -->
+  <rect x="49" y="159" width="377" height="210" fill="#1f6feb" fill-opacity="0.18" stroke="#58a6ff" stroke-width="1.5"/>
+  <text x="128" y="255" class="dim">6048 x 3402 ACTIVE (16:9)</text>
+  <text x="118" y="276" class="sub">6060 x 3410 coded (54 IntoPIX slices)</text>
+  <text x="124" y="294" class="sub">7,750,656 B/frame (`NRAW` atom)</text>
+
+  <!-- Right panel: 3:2 Open Gate -->
+  <rect x="472" y="74" width="420" height="338" class="card"/>
+  <text x="492" y="102" class="og">3:2 OPEN GATE TARGET (`6048 x 4032`)</text>
+  <text x="492" y="120" class="sub">Full sensor height: 4040 coded (`+630` active vertical pixels / +18.5%)</text>
+
+  <rect x="492" y="138" width="379" height="252" fill="#238636" fill-opacity="0.20" stroke="#3fb950" stroke-width="2"/>
+  <rect x="493" y="140" width="377" height="248" fill="none" stroke="#7ee787" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="572" y="246" class="og">6048 x 4032 ACTIVE (3:2)</text>
+  <text x="556" y="268" class="sub">6060 x 4040 coded (64 IntoPIX slices)</text>
+  <text x="562" y="286" class="sub">63 full 16-precinct + 1 tail (2-precinct)</text>
+  <text x="572" y="304" class="sub">`NCTG 0x0200001b`: crop_y = 0</text>
+  <text x="562" y="322" class="sub">Slot: 9,057,280 B R3D NE (`resource 80`)</text>
+</svg>

@@ -3,7 +3,7 @@
   "emulator_only": true,
   "machine": "nikon-zr-lab (qemu-system-aarch64 -accel tcg)",
   "reproducibility": {
-    "repo_commit": "ea062f9b8d14f7555a387bef69910caf262f06f1",
+    "repo_commit": "8ca6b5655eb6f1d7d523a24f4a7cd86cb4f3b3d3",
     "fenestra_commit": "f1c9e089b3c5ee8ae3461b4ae15761e1024c511c",
     "fenestra_pinned_commit": "f1c9e089b3c5ee8ae3461b4ae15761e1024c511c",
     "zr_qemu_commit": "a188b3726b91eab6ae7ea217d0550f62887d10cf",

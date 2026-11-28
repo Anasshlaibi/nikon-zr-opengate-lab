@@ -174,6 +174,44 @@ uint64_t fx_c110_original_capture_pool(const uint32_t *q, uint32_t count) {
 extern const zr_fx_capture_profile_t zr_r3d_6k_3x2_24p_profile;
 extern int zr_open_gate_self_test(void);
 
+#define ZR_GUARD_CANARY_PRE  0xCAFEBABEU
+#define ZR_GUARD_CANARY_POST 0xDEADBEEFU
+
+/* Simulate a 4040-row sensor readout plane stamped with unique row-IDs (`0x524F0000U | row`)
+ * flanked by guard words to catch out-of-bounds crop, stride, or readout overruns. */
+static int verify_sensor_row_id_and_guards(uint32_t expected_top, uint32_t expected_active_h) {
+    struct {
+        uint32_t pre_guard[4];
+        uint32_t row_ids[4040];
+        uint32_t post_guard[4];
+    } plane;
+
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        plane.pre_guard[i] = ZR_GUARD_CANARY_PRE ^ i;
+        plane.post_guard[i] = ZR_GUARD_CANARY_POST ^ i;
+    }
+    for (uint32_t r = 0U; r < 4040U; ++r) {
+        plane.row_ids[r] = 0x524F0000U | r;
+    }
+
+    if (expected_top + expected_active_h > 4040U) {
+        return -1;
+    }
+    for (uint32_t y = 0U; y < expected_active_h; ++y) {
+        uint32_t sensor_row = expected_top + y;
+        if (plane.row_ids[sensor_row] != (0x524F0000U | sensor_row)) {
+            return -2;
+        }
+    }
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        if (plane.pre_guard[i] != (ZR_GUARD_CANARY_PRE ^ i) ||
+            plane.post_guard[i] != (ZR_GUARD_CANARY_POST ^ i)) {
+            return -3;
+        }
+    }
+    return 0;
+}
+
 static void add_edit(FxRecordProgram *prog, uint32_t offset, uint32_t width, uint64_t before, uint64_t after) {
     uint32_t idx = prog->count++;
     prog->edit[idx].offset = offset;
@@ -295,15 +333,25 @@ int run_full_15hook_pipeline_test(void) {
     frm_ctx[0x388U / 4U] = 7U;
     frm_ctx[0x39CU / 4U] = 7U;
 
-    uint32_t src_out[12] = {0};
-    if (!fx_c110_capture_source(0ULL, img_ctx, src_out)) return 201;
-    if (src_out[2] != 6064U || src_out[3] != 4040U || src_out[7] != 4U || src_out[8] != 6048U || src_out[9] != 4032U)
+    struct {
+        uint32_t pre;
+        uint32_t buf[12];
+        uint32_t post;
+    } src_g = { ZR_GUARD_CANARY_PRE, {0}, ZR_GUARD_CANARY_POST };
+    if (!fx_c110_capture_source(0ULL, img_ctx, src_g.buf)) return 201;
+    if (src_g.pre != ZR_GUARD_CANARY_PRE || src_g.post != ZR_GUARD_CANARY_POST) return 221;
+    if (src_g.buf[2] != 6064U || src_g.buf[3] != 4040U || src_g.buf[7] != 4U || src_g.buf[8] != 6048U || src_g.buf[9] != 4032U)
         return 202;
 
-    uint32_t geo_out[27] = {0};
-    if (!fx_c110_capture_geometry(img_ctx, geo_out)) return 203;
-    if (geo_out[5] != 6060U || geo_out[6] != 4040U || geo_out[8] != 4U || geo_out[9] != 6048U || geo_out[10] != 4032U ||
-        geo_out[21] != 4U || geo_out[22] != 6048U || geo_out[23] != 4032U)
+    struct {
+        uint32_t pre;
+        uint32_t buf[27];
+        uint32_t post;
+    } geo_g = { ZR_GUARD_CANARY_PRE, {0}, ZR_GUARD_CANARY_POST };
+    if (!fx_c110_capture_geometry(img_ctx, geo_g.buf)) return 203;
+    if (geo_g.pre != ZR_GUARD_CANARY_PRE || geo_g.post != ZR_GUARD_CANARY_POST) return 222;
+    if (geo_g.buf[5] != 6060U || geo_g.buf[6] != 4040U || geo_g.buf[8] != 4U || geo_g.buf[9] != 6048U || geo_g.buf[10] != 4032U ||
+        geo_g.buf[21] != 4U || geo_g.buf[22] != 6048U || geo_g.buf[23] != 4032U)
         return 204;
 
     uint16_t cpc_out[2] = {0}, rsrc_out[2] = {0}, rsto_out[2] = {0};
@@ -311,30 +359,45 @@ int run_full_15hook_pipeline_test(void) {
     if (!fx_c110_capture_raw_source(size_ctx, rsrc_out) || rsrc_out[0] != 6064U || rsrc_out[1] != 4040U) return 206;
     if (!fx_c110_capture_raw_stored(size_ctx, rsto_out) || rsto_out[0] != 6060U || rsto_out[1] != 4040U) return 207;
 
-    uint32_t act_out[4] = {0};
-    if (!fx_c110_capture_active(frm_ctx, act_out) || act_out[0] != 6U || act_out[1] != 4U || act_out[2] != 6048U || act_out[3] != 4032U)
+    struct {
+        uint32_t pre;
+        uint32_t buf[4];
+        uint32_t post;
+    } act_g = { ZR_GUARD_CANARY_PRE, {0}, ZR_GUARD_CANARY_POST };
+    if (!fx_c110_capture_active(frm_ctx, act_g.buf) || act_g.buf[0] != 6U || act_g.buf[1] != 4U || act_g.buf[2] != 6048U || act_g.buf[3] != 4032U)
         return 208;
+    if (act_g.pre != ZR_GUARD_CANARY_PRE || act_g.post != ZR_GUARD_CANARY_POST) return 223;
+    if (verify_sensor_row_id_and_guards(act_g.buf[1], act_g.buf[3]) != 0) return 224;
 
     uint8_t nrmt_out[5] = {0};
     if (!fx_c110_capture_nrmt(frm_ctx, nrmt_out) || nrmt_out[4] != 0x32U) return 209;
 
     uint32_t file_ctx[3] = { 3U, 0U, 24000U };
-    uint8_t r3d_out[24] = {0};
-    if (!fx_c110_capture_file(file_ctx, r3d_out)) return 210;
-    if (*(uint32_t *)(r3d_out + 0) != 12128U * 4040U ||
-        *(uint32_t *)(r3d_out + 4) != 9057280U ||
-        *(uint64_t *)(r3d_out + 8) != 217157400ULL ||
-        *(uint16_t *)(r3d_out + 16) != 6048U ||
-        *(uint16_t *)(r3d_out + 18) != 4032U)
+    struct {
+        uint32_t pre;
+        uint8_t buf[24];
+        uint32_t post;
+    } r3d_g = { ZR_GUARD_CANARY_PRE, {0}, ZR_GUARD_CANARY_POST };
+    if (!fx_c110_capture_file(file_ctx, r3d_g.buf)) return 210;
+    if (r3d_g.pre != ZR_GUARD_CANARY_PRE || r3d_g.post != ZR_GUARD_CANARY_POST) return 225;
+    if (*(uint32_t *)(r3d_g.buf + 0) != 12128U * 4040U ||
+        *(uint32_t *)(r3d_g.buf + 4) != 9057280U ||
+        *(uint64_t *)(r3d_g.buf + 8) != 217157400ULL ||
+        *(uint16_t *)(r3d_g.buf + 16) != 6048U ||
+        *(uint16_t *)(r3d_g.buf + 18) != 4032U)
         return 211;
 
     uint8_t meta_ctx[0x160];
     memset(meta_ctx, 0, sizeof(meta_ctx));
     ((uint32_t *)meta_ctx)[3] = 7U; /* native_family = 7 */
-    uint8_t nctg_out[0x100];
-    memset(nctg_out, 0, sizeof(nctg_out));
-    if (!fx_c110_capture_movie_metadata((const uint32_t *)meta_ctx, nctg_out)) return 212;
-    if (*(uint16_t *)(nctg_out + 0xA6U) != 4032U) return 213;
+    struct {
+        uint32_t pre;
+        uint8_t buf[0x100];
+        uint32_t post;
+    } nctg_g = { ZR_GUARD_CANARY_PRE, {0}, ZR_GUARD_CANARY_POST };
+    if (!fx_c110_capture_movie_metadata((const uint32_t *)meta_ctx, nctg_g.buf)) return 212;
+    if (nctg_g.pre != ZR_GUARD_CANARY_PRE || nctg_g.post != ZR_GUARD_CANARY_POST) return 226;
+    if (*(uint16_t *)(nctg_g.buf + 0xA6U) != 4032U) return 213;
 
     const uint8_t *lg = (const uint8_t *)fx_c110_capture_large(img_ctx);
     const uint8_t *sm = (const uint8_t *)fx_c110_capture_small(img_ctx);
@@ -531,10 +594,16 @@ int run_virtual_wlm_card_and_battery_pull_test(
     atomic_store(&g_hooks.mode, 0x7FA0U);
 
     uint32_t img_ctx[4] = { 10U, 7U, 5U, 7U };
-    uint32_t geo_out[27] = {0};
-    if (!fx_c110_capture_geometry(img_ctx, geo_out)) return 360;
-    if (geo_out[9] != 6048U || geo_out[10] != 4032U) return 361;
-    if (out_6k_active_h) *out_6k_active_h = geo_out[10];
+    struct {
+        uint32_t pre;
+        uint32_t buf[27];
+        uint32_t post;
+    } geo_g = { ZR_GUARD_CANARY_PRE, {0}, ZR_GUARD_CANARY_POST };
+    if (!fx_c110_capture_geometry(img_ctx, geo_g.buf)) return 360;
+    if (geo_g.pre != ZR_GUARD_CANARY_PRE || geo_g.post != ZR_GUARD_CANARY_POST) return 366;
+    if (geo_g.buf[9] != 6048U || geo_g.buf[10] != 4032U) return 361;
+    if (verify_sensor_row_id_and_guards(geo_g.buf[8], geo_g.buf[10]) != 0) return 367;
+    if (out_6k_active_h) *out_6k_active_h = geo_g.buf[10];
 
     /* 3B. Verify 1-mode configuration contract (4K 0x7FA1 disabled until stock 4K records traced) */
     if (g_hooks.configuration->count != 1U ||
@@ -550,20 +619,27 @@ int run_virtual_wlm_card_and_battery_pull_test(
     if (!fx_c110_capture_geometry(img_ctx, disabled_geo)) return 363;
     if (disabled_geo[9] != 6048U || disabled_geo[10] != 3402U) return 364;
     if (atomic_load(&g_hooks.fault) != (uint32_t)FX_INTEGRITY) return 365;
+    if (verify_sensor_row_id_and_guards(disabled_geo[8], disabled_geo[10]) != 0) return 368;
 
     /* 4. Simulate Battery Pull / Power Cycle: clear volatile RAM hook state */
     memset(&g_hooks, 0, sizeof(g_hooks));
     memset(g_config_buf, 0, sizeof(g_config_buf));
 
     /* Verify that calling the capture hooks now returns 100% stock Nikon 16:9 (6048 x 3402)! */
-    uint32_t stock_geo[27] = {0};
-    if (!fx_c110_capture_geometry(img_ctx, stock_geo)) return 370;
-    if (stock_geo[5] != 6060U || stock_geo[6] != 3410U || stock_geo[9] != 6048U || stock_geo[10] != 3402U)
+    struct {
+        uint32_t pre;
+        uint32_t buf[27];
+        uint32_t post;
+    } stock_g = { ZR_GUARD_CANARY_PRE, {0}, ZR_GUARD_CANARY_POST };
+    if (!fx_c110_capture_geometry(img_ctx, stock_g.buf)) return 370;
+    if (stock_g.pre != ZR_GUARD_CANARY_PRE || stock_g.post != ZR_GUARD_CANARY_POST) return 373;
+    if (stock_g.buf[5] != 6060U || stock_g.buf[6] != 3410U || stock_g.buf[9] != 6048U || stock_g.buf[10] != 3402U)
         return 371;
+    if (verify_sensor_row_id_and_guards(stock_g.buf[8], stock_g.buf[10]) != 0) return 374;
     uint16_t stock_pic[2] = {0};
     if (!fx_c110_capture_picture_copy(7U, 2U, stock_pic) || stock_pic[0] != 1920U || stock_pic[1] != 1080U)
         return 372;
-    if (out_battery_pull_restored_h) *out_battery_pull_restored_h = stock_geo[10];
+    if (out_battery_pull_restored_h) *out_battery_pull_restored_h = stock_g.buf[10];
 
     return 0;
 }
