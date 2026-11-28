@@ -243,6 +243,9 @@ uint32_t zr_og_nraw_budget_cap(uint32_t coded_w, uint32_t coded_h, uint32_t fact
     uint64_t raw_bytes = ((uint64_t)coded_w * (uint64_t)coded_h * (uint64_t)zr_og_factors[factor_idx]) / 80ULL;
     /* Align up to 256-byte N-RAW packet boundary as done in EXPEED 7 budget calculators */
     uint32_t aligned_bytes = (uint32_t)((raw_bytes + 255ULL) & ~255ULL);
+    if (aligned_bytes > ZR_Z63_RING_SLOT_BYTES) {
+        return 0U; /* rejected: does not fit N-RAW ring slot */
+    }
     return aligned_bytes;
 }
 
@@ -267,8 +270,20 @@ int zr_open_gate_self_test(void) {
 
     uint32_t eff_idx = 0;
     uint32_t capped_bytes = zr_og_nraw_budget_cap(6060U, 4040U, 2U, &eff_idx);
-    if (eff_idx != 8U || capped_bytes != 7650816U || capped_bytes > ZR_Z63_RING_SLOT_BYTES)
+    if (capped_bytes == 0U || eff_idx != 8U || capped_bytes != 7650816U ||
+        capped_bytes > ZR_Z63_RING_SLOT_BYTES)
         return 6;
+
+    /* Negative regression check: N-RAW bitrate indexes 3..6 exceed the 7,763,456 B slot at 6060x4040 and must return 0 */
+    for (uint32_t idx = 3U; idx <= 6U; ++idx) {
+        uint32_t rej_idx = 0U;
+        if (zr_og_nraw_budget_cap(6060U, 4040U, idx, &rej_idx) != 0U)
+            return 9;
+    }
+    /* Lower N-RAW bitrate indexes 0 (1.0 bpp) and 1 (2.0 bpp) fit inside the ring slot */
+    if (zr_og_nraw_budget_cap(6060U, 4040U, 0U, (uint32_t *)0) == 0U ||
+        zr_og_nraw_budget_cap(6060U, 4040U, 1U, (uint32_t *)0) == 0U)
+        return 10;
 
     /* Test atomic table sync on local simulated RAM targets */
     uint16_t sim_readout = 3432U;

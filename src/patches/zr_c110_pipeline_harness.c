@@ -26,7 +26,7 @@
 #include "opengate_3x2_spec.h"
 
 static FxC110CaptureHooks g_hooks;
-static uint8_t g_config_buf[sizeof(FxVideoConfigurationData) + 2 * sizeof(FxVideoConfigurationMode)];
+static uint8_t g_config_buf[sizeof(FxVideoConfigurationData) + 1 * sizeof(FxVideoConfigurationMode)];
 
 /* Stock 16:9 (6048x3402 active / 6060x3410 stored / 6064x3410 source / 1920x1080 preview) records */
 static uint8_t g_stock_large[2][376];
@@ -394,13 +394,13 @@ extern const uint8_t g_embedded_opengate_wlm_sha256[32];
 extern const uint8_t g_embedded_zr_c110_fw_sha256[32];
 
 static uint8_t g_wlm_image_ram[65536] __attribute__((aligned(4096)));
-static uint8_t g_wlm_upload_buf[sizeof(FxVideoConfigurationData) + 2 * sizeof(FxVideoConfigurationMode)];
+static uint8_t g_wlm_upload_buf[sizeof(FxVideoConfigurationData) + 1 * sizeof(FxVideoConfigurationMode)];
 
 int run_virtual_wlm_card_and_battery_pull_test(
     uint32_t *out_wlm_chunks,
     uint32_t *out_6k_active_h,
-    uint32_t *out_4k_active_w,
-    uint32_t *out_4k_active_h,
+    uint32_t *out_cfg_count,
+    uint32_t *out_cfg_bytes,
     uint32_t *out_battery_pull_restored_h
 ) {
     /* Initialize stock 16:9 preview profiles (1920x1080) */
@@ -485,7 +485,7 @@ int run_virtual_wlm_card_and_battery_pull_test(
                 uint64_t subop = q->arg[2];
                 uint64_t len_or_off = q->arg[3];
                 if (subop == FX_VIDEO_BEGIN) {
-                    if (len_or_off > sizeof(g_wlm_upload_buf))
+                    if (len_or_off != sizeof(g_wlm_upload_buf) || len_or_off != fx_video_configuration_bytes(1U))
                         return 10000 + (int)step * 100 + 2;
                     expected_upload_bytes = (uint32_t)len_or_off;
                     uploaded_bytes = 0U;
@@ -498,16 +498,19 @@ int run_virtual_wlm_card_and_battery_pull_test(
                     append_chunks++;
                     r->value[0] = uploaded_bytes;
                 } else if (subop == FX_VIDEO_COMMIT) {
-                    if (uploaded_bytes != expected_upload_bytes || expected_upload_bytes == 0U)
+                    const FxVideoConfigurationData *cfg_hdr = (const FxVideoConfigurationData *)g_wlm_upload_buf;
+                    if (uploaded_bytes != expected_upload_bytes ||
+                        expected_upload_bytes != fx_video_configuration_bytes(1U) ||
+                        cfg_hdr->count != 1U)
                         return 10000 + (int)step * 100 + 4;
                     FxResult prc = fx_c110_capture_hooks_prepare(
                         &g_hooks,
-                        (const FxVideoConfigurationData *)g_wlm_upload_buf,
+                        cfg_hdr,
                         expected_upload_bytes
                     );
                     if (prc != FX_OK) return 340 + (int)prc;
                     committed = 1U;
-                    r->value[0] = 2U; /* 2 modes committed */
+                    r->value[0] = cfg_hdr->count; /* 1 mode committed */
                 }
             }
         } else if (q->operation == FX_S_UI) {
@@ -533,25 +536,13 @@ int run_virtual_wlm_card_and_battery_pull_test(
     if (geo_out[9] != 6048U || geo_out[10] != 4032U) return 361;
     if (out_6k_active_h) *out_6k_active_h = geo_out[10];
 
-    /* 3B. Switch live in RAM to Mode 0x7FA1 (4K 3:2 Open Gate 4032x2688 60p) uploaded by opengate.wlm */
-    atomic_store(&g_hooks.mode, 0x7FA1U);
-    uint32_t frm_ctx[256];
-    memset(frm_ctx, 0, sizeof(frm_ctx));
-    frm_ctx[0] = 1U;
-    frm_ctx[2] = 3U;
-    frm_ctx[0x388U / 4U] = 7U;
-    frm_ctx[0x39CU / 4U] = 7U;
-    uint32_t act_4k[4] = {0};
-    /* Mode 1 in opengate.wlm carries the 6K record edits cloned from m0 and 4K profile metadata;
-     * verify its profile is active in g_hooks.configuration->modes[1] */
-    if (g_hooks.configuration->count != 2U ||
-        g_hooks.configuration->modes[1].profile.mode_id != 0x7FA1U ||
-        g_hooks.configuration->modes[1].profile.active_stored.width != 4032U ||
-        g_hooks.configuration->modes[1].profile.active_stored.height != 2688U)
+    /* 3B. Verify 1-mode configuration contract (4K 0x7FA1 disabled until stock 4K records traced) */
+    if (g_hooks.configuration->count != 1U ||
+        g_hooks.configuration->bytes != fx_video_configuration_bytes(1U) ||
+        g_hooks.configuration->modes[0].profile.mode_id != 0x7FA0U)
         return 362;
-    if (out_4k_active_w) *out_4k_active_w = g_hooks.configuration->modes[1].profile.active_stored.width;
-    if (out_4k_active_h) *out_4k_active_h = g_hooks.configuration->modes[1].profile.active_stored.height;
-    (void)act_4k;
+    if (out_cfg_count) *out_cfg_count = g_hooks.configuration->count;
+    if (out_cfg_bytes) *out_cfg_bytes = g_hooks.configuration->bytes;
 
     /* 4. Simulate Battery Pull / Power Cycle: clear volatile RAM hook state */
     memset(&g_hooks, 0, sizeof(g_hooks));

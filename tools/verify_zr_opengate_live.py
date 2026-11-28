@@ -96,10 +96,22 @@ def build_and_run_verification() -> dict:
         check=True,
     )
 
-    # 4. Run our zr_open_gate_self_test()
+    # 4. Run our zr_open_gate_self_test() and N-RAW index 3..6 slot-overflow rejection checks
     og_lib = ctypes.CDLL(str(opengate_so))
     og_rc = og_lib.zr_open_gate_self_test()
     assert og_rc == 0, f"zr_open_gate_self_test failed with {og_rc}"
+    og_lib.zr_og_nraw_budget_cap.argtypes = [
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    og_lib.zr_og_nraw_budget_cap.restype = ctypes.c_uint32
+    for bad_idx in (3, 4, 5, 6):
+        eff = ctypes.c_uint32(0)
+        assert og_lib.zr_og_nraw_budget_cap(6060, 4040, bad_idx, ctypes.byref(eff)) == 0, (
+            f"Expected N-RAW index {bad_idx} to return 0 (slot overflow)"
+        )
 
     # 5. Validate our 6K 3:2 (6048x4032) and 4K 3:2 (4032x2688) profiles directly
     #    against WonderLantern/Fenestra's real fx_capture_profile_check() AND execute

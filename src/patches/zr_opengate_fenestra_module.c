@@ -1,18 +1,32 @@
 /*
- * Fenestra Nikon ZR 3:2 Open Gate (6048x4032 24p & 4032x2688 60p) Loadable Card Module (.wlm)
+ * Fenestra Nikon ZR 3:2 Open Gate (6048x4032 24p) Loadable Card Module (.wlm)
  * STRICTLY EMULATOR ONLY - DO_NOT_FLASH
  *
  * Compiles via `host/build_sdk_module.py` into a verified AArch64 PIE `.wlm` package
  * (`opengate.wlm`) that opens `"camera.video.configuration"` (version 3) and executes
  * the 3-step atomic upload transaction:
- *   1. FX_VIDEO_BEGIN  (total byte count of FxVideoConfiguration)
- *   2. FX_VIDEO_APPEND (chunked 512-byte transfers of our 6K 3:2 & 4K 3:2 modes + 12 record programs)
- *   3. FX_VIDEO_COMMIT (triggers fx_c110_capture_hooks_prepare() & attaches 3:2 rows to the 109-row menu & 17-item i-Menu)
- *   4. FX_UI_PUT       (registers the "Open Gate 3:2 (6048x4032)" status page in WonderLantern menu)
+ *   1. FX_VIDEO_BEGIN  (total byte count of 1-mode FxVideoConfigurationData)
+ *   2. FX_VIDEO_APPEND (chunked 512-byte transfers of 6K 3:2 mode + 12 record programs)
+ *   3. FX_VIDEO_COMMIT (triggers fx_c110_capture_hooks_prepare() & attaches 3:2 row)
+ *   4. FX_UI_PUT       (registers the "Open Gate 3:2 (6048x4032)" status page)
+ *
+ * Note: 4K 3:2 mode (0x7FA1) is intentionally disabled until stock 4K records
+ * are traced and verified on target firmware.
  */
 
 #include "fenestra_sdk.h"
 #include "fenestra_video_configuration.h"
+
+#define OG_MODE_COUNT 1U
+
+typedef struct {
+    uint32_t abi, bytes, count, reserved;
+    FxVideoConfigurationMode modes[OG_MODE_COUNT];
+} OgVideoConfig1Mode;
+
+_Static_assert(sizeof(OgVideoConfig1Mode) ==
+                   sizeof(FxVideoConfigurationData) + OG_MODE_COUNT * sizeof(FxVideoConfigurationMode),
+               "1-mode FxVideoConfigurationData wire layout mismatch");
 
 enum {
     OG_STAGE_INIT = 0,
@@ -30,7 +44,7 @@ static uint32_t g_stage;
 static uint64_t g_vcfg_handle;
 static uint32_t g_upload_offset;
 static uint32_t g_committed;
-static FxVideoConfiguration g_cfg;
+static OgVideoConfig1Mode g_cfg;
 
 static void og_add_edit(FxRecordProgram *prog, uint32_t offset, uint32_t width,
                         uint64_t before, uint64_t after) {
@@ -61,7 +75,7 @@ static void og_build_configuration(void) {
 
     g_cfg.abi      = FX_VIDEO_CONFIGURATION_ABI;
     g_cfg.bytes    = (uint32_t)sizeof(g_cfg);
-    g_cfg.count    = 2U;
+    g_cfg.count    = OG_MODE_COUNT;
     g_cfg.reserved = 0U;
 
     /* Mode 0: R3D NE 6K 3:2 Open Gate 6048x4032 23.976p (0x7FA0) */
@@ -130,33 +144,8 @@ static void og_build_configuration(void) {
     og_add_edit(&m0->records[10],  2U, 2U, 1080U, 1280U);
     og_add_edit(&m0->records[11],  0U, 2U, 3402U, 4032U);
 
-    /* Mode 1: R3D NE 4K 3:2 Open Gate 4032x2688 59.94p (0x7FA1) */
-    FxVideoConfigurationMode *m1 = &g_cfg.modes[1];
-    *m1 = *m0;
-    m1->profile.mode_id               = 0x7FA1U;
-    m1->profile.source                = (FxCaptureSize){ 4040U, 2692U };
-    m1->profile.stored                = (FxCaptureSize){ 4040U, 2692U };
-    m1->profile.active_source         = (FxCaptureRect){ 4U, 2U, 4032U, 2688U };
-    m1->profile.active_stored         = (FxCaptureRect){ 4U, 2U, 4032U, 2688U };
-    m1->profile.receiver_x            = 0U;
-    m1->profile.receiver_y            = 0U;
-    m1->profile.fps_num               = 60000U;
-    m1->profile.fps_den               = 1001U;
-    m1->profile.cpc_pitch             = 8080U;
-    m1->profile.cpc_frame_bytes       = 8080U * 2692U;
-    m1->profile.file_bytes_per_second = 240000000ULL;
-    m1->profile.preview_source        = (FxCaptureRect){ 4U, 2U, 4032U, 2688U };
-    m1->profile.sensor_mode           = 2U;
-    m1->profile.sensor_profile        = 2U;
-        /* Mode 1 (4K 3:2 Open Gate) is registered on family 8 (4K RAW family) */
-        m1->native_family                 = 8U;
-        m1->native_rate                   = 2U;
-        m1->file_rate                     = 60000U;
-        m1->row_template                  = 1U;
-        m1->stock_row                     = 2U;
-        m1->quick_template                = 1U;
-        og_copy_str(m1->label, sizeof(m1->label), "R3D NE 4K 3:2 Open Gate 4032x2688 60p");
-    }
+    /* 4K 3:2 Open Gate (0x7FA1) disabled until stock 4K record programs are traced. */
+}
 
 int fenestra_module_entry(const FxModuleServices *base) {
     if (!base || base->bytes != sizeof(FxServiceModule)) return 1;
@@ -233,7 +222,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
             .kind = FX_UI_ACTION, .flags = FX_UI_VISIBLE | FX_UI_ENABLED
         };
         og_copy_str(item.label, sizeof(item.label),
-                    g_committed ? "3:2 Open Gate Active (6K 24p / 4K 60p)"
+                    g_committed ? "3:2 Open Gate Active (6K 24p)"
                                 : "3:2 Open Gate Registered (Standby)");
         r = fx_sdk_ui(&g_client, api, &item);
     } else {

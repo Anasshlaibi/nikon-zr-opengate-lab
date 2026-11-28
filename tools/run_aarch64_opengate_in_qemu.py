@@ -79,8 +79,8 @@ extern int zr_c200_harness_self_test(void);
 extern int run_virtual_wlm_card_and_battery_pull_test(
     uint32_t *out_wlm_chunks,
     uint32_t *out_6k_active_h,
-    uint32_t *out_4k_active_w,
-    uint32_t *out_4k_active_h,
+    uint32_t *out_cfg_count,
+    uint32_t *out_cfg_bytes,
     uint32_t *out_battery_pull_restored_h
 );
 
@@ -99,17 +99,17 @@ typedef struct {
     uint32_t pool_slot_bytes;       /* 9057280 */
     uint32_t pool_slot_count;       /* 120 */
     uint32_t nraw_capped_factor_idx;/* 8 (factor 25 = 2.5 bpp) */
-    uint32_t nraw_capped_bytes;     /* 7650816 */
+    uint32_t nraw_capped_bytes;     /* 7650816 (and idx 3..6 return 0) */
     uint32_t sync_readout_rows;     /* 4040 (swapped from 3432 via ldaxrh/stlxrh) */
     uint32_t sync_active_rows;      /* 4032 (swapped from 3402 via ldaxrh/stlxrh) */
     uint32_t sync_active_top;       /* 4    (swapped from 14 via ldaxrh/stlxrh) */
     uint32_t full_15hook_pipeline_rc;/* 0 (all 15 Fenestra hooks + 12 record projections on ARM64!) */
     uint32_t c200_harness_gate_rc;  /* 0 (all C2.00 qualification gates verified on ARM64!) */
     uint32_t wlm_card_test_rc;      /* 0 (opengate.wlm loaded & executed via fx_module_prepare on ARM64!) */
-    uint32_t wlm_append_chunks;     /* 9 (9 x 512B chunks uploaded by opengate.wlm over service bus) */
+    uint32_t wlm_append_chunks;     /* 37 (512B chunks uploaded by 1-mode opengate.wlm) */
     uint32_t wlm_6k_active_h;       /* 4032 (6K 3:2 active height after opengate.wlm commit) */
-    uint32_t wlm_4k_active_w;       /* 4032 (4K 3:2 active width after opengate.wlm commit) */
-    uint32_t wlm_4k_active_h;       /* 2688 (4K 3:2 active height after opengate.wlm commit) */
+    uint32_t wlm_cfg_count;         /* 1 (4K disabled until stock 4K records traced) */
+    uint32_t wlm_cfg_bytes;         /* 18760 == fx_video_configuration_bytes(1) */
     uint32_t battery_pull_restored_h;/* 3402 (stock 16:9 height restored immediately on battery pull!) */
     uint32_t magic_done;            /* 0x444F4E45 'DONE' */
 } zr_qemu_mailbox_t;
@@ -177,14 +177,14 @@ void zr_qemu_aarch64_entry(void) {
     mb->full_15hook_pipeline_rc = (uint32_t)run_full_15hook_pipeline_test();
     mb->c200_harness_gate_rc    = (uint32_t)zr_c200_harness_self_test();
 
-    uint32_t wlm_chunks = 0, wlm_6k_h = 0, wlm_4k_w = 0, wlm_4k_h = 0, restored_h = 0;
+    uint32_t wlm_chunks = 0, wlm_6k_h = 0, wlm_cfg_count = 0, wlm_cfg_bytes = 0, restored_h = 0;
     mb->wlm_card_test_rc = (uint32_t)run_virtual_wlm_card_and_battery_pull_test(
-        &wlm_chunks, &wlm_6k_h, &wlm_4k_w, &wlm_4k_h, &restored_h
+        &wlm_chunks, &wlm_6k_h, &wlm_cfg_count, &wlm_cfg_bytes, &restored_h
     );
     mb->wlm_append_chunks       = wlm_chunks;
     mb->wlm_6k_active_h         = wlm_6k_h;
-    mb->wlm_4k_active_w         = wlm_4k_w;
-    mb->wlm_4k_active_h         = wlm_4k_h;
+    mb->wlm_cfg_count           = wlm_cfg_count;
+    mb->wlm_cfg_bytes           = wlm_cfg_bytes;
     mb->battery_pull_restored_h = restored_h;
     mb->magic_done              = 0x444F4E45U;
 }
@@ -224,22 +224,34 @@ def run_aarch64_in_nikon_zr_qemu() -> dict:
 
         fenestra_root = LAB_ROOT / "references" / "Fenestra"
         wlm_path = UNPACKED_DIR / "opengate.wlm"
-        if not wlm_path.exists():
+        # Always rebuild opengate.wlm from src/patches/zr_opengate_fenestra_module.c so edits take effect immediately
+        import shutil
+        tmp_src = fenestra_root / "examples" / "hello" / "opengate_zr.c"
+        tmp_build = fenestra_root / "build_opengate_wlm_tmp"
+        if tmp_build.exists():
+            shutil.rmtree(tmp_build)
+        shutil.copyfile(LAB_ROOT / "src" / "patches" / "zr_opengate_fenestra_module.c", tmp_src)
+        try:
             subprocess.run(
                 [
                     "python3",
                     str(fenestra_root / "host" / "build_sdk_module.py"),
-                    "--source",
-                    str(LAB_ROOT / "src" / "patches" / "zr_opengate_fenestra_module.c"),
-                    "--output",
-                    str(wlm_path),
-                    "--module-id",
+                    str(tmp_src),
+                    "--id",
                     "opengate",
-                    "--manifest-output",
-                    str(UNPACKED_DIR / "opengate_wlm_module.json"),
+                    "--output-dir",
+                    str(tmp_build),
                 ],
                 check=True,
+                stdout=subprocess.DEVNULL,
             )
+            shutil.copyfile(tmp_build / "opengate.wlm", wlm_path)
+            shutil.copyfile(tmp_build / "module.json", UNPACKED_DIR / "opengate_wlm_module.json")
+        finally:
+            if tmp_src.exists():
+                tmp_src.unlink()
+            if tmp_build.exists():
+                shutil.rmtree(tmp_build)
         import hashlib
         wlm_bytes = wlm_path.read_bytes()
         wlm_sha256 = hashlib.sha256(wlm_bytes).digest()
@@ -411,7 +423,9 @@ def run_aarch64_in_nikon_zr_qemu() -> dict:
                 "wlm_card_test_rc": words[20],
                 "wlm_512b_append_chunks_uploaded": words[21],
                 "wlm_6k_3x2_active_height_in_ram": words[22],
-                "wlm_4k_3x2_active_size_in_ram": [words[23], words[24]],
+                "wlm_committed_mode_count": words[23],
+                "wlm_uploaded_config_bytes": words[24],
+                "wlm_4k_mode_disabled_until_traced": True,
                 "battery_pull_power_cycle_restored_stock_16x9_height": words[25],
             },
             "magic_done": f"0x{words[26]:08x}",
@@ -422,10 +436,12 @@ def run_aarch64_in_nikon_zr_qemu() -> dict:
         assert result["check_6k_rc"] == 0 and result["check_4k_rc"] == 0
         assert result["full_15hook_12record_fenestra_pipeline_on_aarch64_rc"] == 0
         assert result["c200_qualification_harness_on_aarch64_rc"] == 0
+        assert result["nraw_6k_high_budget_cap"]["capped_frame_bytes"] != 0
         assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["wlm_card_test_rc"] == 0
-        assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["wlm_512b_append_chunks_uploaded"] > 0
+        assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["wlm_512b_append_chunks_uploaded"] == 37
         assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["wlm_6k_3x2_active_height_in_ram"] == 4032
-        assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["wlm_4k_3x2_active_size_in_ram"] == [4032, 2688]
+        assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["wlm_committed_mode_count"] == 1
+        assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["wlm_uploaded_config_bytes"] == 18880
         assert result["virtual_opengate_wlm_card_module_and_battery_pull"]["battery_pull_power_cycle_restored_stock_16x9_height"] == 3402
         assert result["active_6k_3x2"] == [6048, 4032]
         assert result["stored_6k_3x2"] == [6060, 4040]

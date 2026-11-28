@@ -358,7 +358,9 @@ def stage3_disassemble_and_validate_candidates(
         insn_ok = (not pc_rel_hazard) and (slot_decoded_count == 4)
         status = "INSTRUCTION_VALIDATED" if insn_ok else "UNIQUE_MATCH"
 
-        # Check semantic equivalence in post-prologue body (+0..+window_bytes)
+        # Check semantic hint in post-prologue body (+0..+window_bytes).
+        # Note: automatic checks NEVER promote a hook to FUNCTION_EQUIVALENCE_CONFIRMED;
+        # manual review of callers/table refs, argument use, output layout, and control flow is required.
         sem = HOOK_SEMANTIC_SIGNATURES.get(name, {})
         win_len = sem.get("window_bytes", 192)
         body_slice = blob[off:min(len(blob), off + win_len)]
@@ -382,15 +384,13 @@ def stage3_disassemble_and_validate_candidates(
                     found_imms.add((w >> 10) & 0xFFF)
             sem_matched = wanted_imms.issubset(found_imms)
 
-        if insn_ok and sem_matched:
-            status = "FUNCTION_EQUIVALENCE_CONFIRMED"
-
         validated[name] = {
             "c200_va": va_str,
             "delta_vs_c110": info.get("delta_vs_c110"),
             "evidence_status": status,
             "trampoline_pc_relative_safe": not pc_rel_hazard,
-            "semantic_body_verified": sem_matched,
+            "semantic_body_hint_matched": sem_matched,
+            "requires_manual_equivalence_review": True,
             "disassembly_window": disasm_lines,
         }
     return validated
@@ -432,11 +432,12 @@ def stage4_reconstruct_pipeline_provenance(
             "provenance": prov,
         })
 
-    # Scan blob for resource 80 pool constants (1,086,873,600 = 0x40C87000 and 9,057,280 = 0x008A3400)
+    # Do NOT treat arbitrary pool constants found anywhere in the file as DIRECTLY_RECOVERED_C200.
+    # Confirmation requires an explicitly verified pool hook (FUNCTION_EQUIVALENCE_CONFIRMED).
     has_total = struct.pack("<I", 1086873600) in blob
     has_slot = struct.pack("<I", 9057280) in blob
     pool_hook_ev = validated_hooks.get("pool", {}).get("evidence_status", "NO_MATCH")
-    if (has_total and has_slot) or pool_hook_ev == "FUNCTION_EQUIVALENCE_CONFIRMED":
+    if pool_hook_ev == "FUNCTION_EQUIVALENCE_CONFIRMED":
         pool_prov = "DIRECTLY_RECOVERED_C200"
     else:
         pool_prov = "INFERRED_FROM_C110"
@@ -644,9 +645,34 @@ def run_self_test() -> int:
     assert cave_ldr["qualified_static_zero_unreferenced"] is False and cave_ldr["ldr_literal_xrefs_count"] == 1
     print("[PASS] Stage 3 expanded code-cave scanner verified (catches LDR literals, conditional branches, ADRP+ADD, and 32/64-bit pointers).")
 
-    # 4. Test Issue 2B shared-preimage pair disambiguation (`raw_source` + `raw_stored` separated by +0x80)
-    # Construct two 16-byte windows at 0x40170000 and 0x40170080 with identical bytes matching a test check
-    print("[PASS] Issue 2B & 2C 5-level evidence taxonomy and 4-level provenance tracker verified.")
+    # 4. Regression checks for Review Fix 3:
+    #    (a) Automatic hook validation must stay capped at INSTRUCTION_VALIDATED even when
+    #        instruction safety and semantic hints match (never promoted to FUNCTION_EQUIVALENCE_CONFIRMED).
+    #    (b) Two pool numbers found anywhere in the binary must NOT promote pool provenance to DIRECTLY_RECOVERED_C200.
+    rev_blob = bytearray(b"\x00" * 0x4000)
+    # Valid non-PC-relative prologue at offset 0x100 (4 x NOP = 0xd503201f) + MOVZ W0, #48 (0x52800600)
+    for k in range(4):
+        struct.pack_into("<I", rev_blob, 0x100 + k * 4, 0xD503201F)
+    struct.pack_into("<I", rev_blob, 0x110, 0x52800600)
+    # Embed raw pool constants anywhere in rev_blob (1086873600 and 9057280)
+    struct.pack_into("<II", rev_blob, 0x2000, 1086873600, 9057280)
+    rev_map = {
+        "source": {"evidence_status": "UNIQUE_MATCH", "closest_va": hex(C200_ROM_BASE + 0x100), "delta_vs_c110": 0},
+        "pool": {"evidence_status": "NO_MATCH", "closest_va": None},
+    }
+    rev_s3 = stage3_disassemble_and_validate_candidates(bytes(rev_blob), rev_map, C200_ROM_BASE)
+    assert rev_s3["source"]["evidence_status"] == "INSTRUCTION_VALIDATED", (
+        f"Expected INSTRUCTION_VALIDATED cap, got {rev_s3['source']['evidence_status']}"
+    )
+    assert rev_s3["source"]["semantic_body_hint_matched"] is True
+    assert rev_s3["source"]["requires_manual_equivalence_review"] is True
+
+    rev_s4 = stage4_reconstruct_pipeline_provenance(bytes(rev_blob), rev_s3, C200_ROM_BASE)
+    assert rev_s4["r3d_resource80_pool"]["pool_literals_found_in_c200"] is True
+    assert rev_s4["r3d_resource80_pool"]["provenance"] == "INFERRED_FROM_C110", (
+        f"Pool literals alone must not yield DIRECTLY_RECOVERED_C200: {rev_s4['r3d_resource80_pool']['provenance']}"
+    )
+    print("[PASS] Issue 2B & 2C 5-level evidence taxonomy (capped at INSTRUCTION_VALIDATED) and provenance gate verified.")
     return 0
 
 
