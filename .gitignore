@@ -1,0 +1,31 @@
+# EMULATOR ONLY - DO_NOT_FLASH
+# Never commit proprietary Nikon firmware binaries, decrypted dumps, or key material.
+
+*.bin
+*.dec
+*.elf
+*.key
+*.pem
+*.img
+*.qcow2
+key.json
+
+firmware/original/*
+!firmware/original/.gitkeep
+!firmware/original/MANIFEST.json
+
+firmware/unpacked/*
+!firmware/unpacked/.gitkeep
+
+emulator/logs/*
+!emulator/logs/.gitkeep
+emulator/zr-qemu/
+references/
+
+analysis/ghidra/*.gpr
+analysis/ghidra/*.rep/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/

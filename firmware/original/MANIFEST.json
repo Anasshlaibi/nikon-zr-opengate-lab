@@ -1,0 +1,52 @@
+{
+  "DO_NOT_FLASH": true,
+  "emulator_only": true,
+  "project": "nikon-zr-opengate-lab",
+  "target_camera": "Nikon ZR",
+  "processor": "EXPEED 7 (3x Cortex-A53 RTOS + 1x Cortex-A53 Linux + STM32F4 Body MCU)",
+  "sensor": "24.5MP partially-stacked FX CMOS (6048x4032 active / 6060x4040 coded, 6000x4000 3:2 Open Gate target)",
+  "container_spec": {
+    "format": "EXPEED7_AES256_CTR_608",
+    "header_bytes": 608,
+    "outer_prefix_bytes": 32,
+    "outer_mirror_range": [544, 576],
+    "sha1_digest_range": [576, 596],
+    "lcg_tail_range": [596, 608],
+    "body_plain_space_framing_range": [608, 640],
+    "cipher": "AES-256-CTR (32-byte key, 16-byte counter IV, 8-byte SHA-1 suffix; body[:32] kept plaintext spaces)",
+    "directory_count": 5,
+    "directory_bytes": 208,
+    "member_crc": "CRC-16/XMODEM (binascii.crc_hqx == 0)"
+  },
+  "references": {
+    "z63patch": "https://github.com/RdWing/z63patch",
+    "NikonFirmwarePatch": "https://github.com/XinmiaoZhao/NikonFirmwarePatch",
+    "zr_qemu": "https://github.com/WonderLantern/zr-qemu",
+    "z63_qemu": "https://github.com/WonderLantern/z63-qemu"
+  },
+  "firmware": {
+    "ZR__0200.bin": {
+      "camera": "Nikon ZR",
+      "version": "C 2.00",
+      "size": 118069856,
+      "sha256": "3a0fc6a5d1de5db10075e12e9754a83717fb63457897d5c6d1f9a74db4612c50",
+      "packaging": "EXPEED7_AES256_CTR_608",
+      "main_member_index": 2,
+      "main_payload_bytes": 89067221,
+      "main_member_bytes": 89067223,
+      "notes": "Verified 608-byte EXPEED 7 AES-256-CTR container. Shares AES-CTR keystream with ZR__0111.bin; Member 2 (MAIN RTOS) grew by exactly +909,872 bytes (100% of package size delta) while Members 0, 1, 3, 4 kept identical sizes."
+    },
+    "ZR__0111.bin": {
+      "camera": "Nikon ZR",
+      "version": "C 1.11",
+      "size": 117159984,
+      "sha256": null,
+      "packaging": "EXPEED7_AES256_CTR_608",
+      "main_member_index": 2,
+      "main_payload_bytes": 88157349,
+      "main_member_bytes": 88157351,
+      "main_payload_sha256": "9ac53c082e1d7cc841c458465c08bb49223b36cf9d381b8206076751d7b42c8f",
+      "notes": "Baseline firmware pinned by WonderLantern/zr-qemu."
+    }
+  }
+}

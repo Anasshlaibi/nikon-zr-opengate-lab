@@ -1,0 +1,1 @@
+# Keep directory tracked in git. Place read-only official firmware references externally or symlink/copy locally (ignored by git).
