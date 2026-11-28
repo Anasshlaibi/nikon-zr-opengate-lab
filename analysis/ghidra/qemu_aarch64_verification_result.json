@@ -1,0 +1,59 @@
+{
+  "DO_NOT_FLASH": true,
+  "emulator_only": true,
+  "machine": "nikon-zr-lab (qemu-system-aarch64 -accel tcg)",
+  "reproducibility": {
+    "repo_commit": "ea062f9b8d14f7555a387bef69910caf262f06f1",
+    "fenestra_commit": "f1c9e089b3c5ee8ae3461b4ae15761e1024c511c",
+    "fenestra_pinned_commit": "f1c9e089b3c5ee8ae3461b4ae15761e1024c511c",
+    "zr_qemu_commit": "a188b3726b91eab6ae7ea217d0550f62887d10cf",
+    "zr_qemu_pinned_commit": "a188b3726b91eab6ae7ea217d0550f62887d10cf",
+    "note": "Reported pass inside nikon-zr-lab TCG emulator with mock C1.10 stock producers; not real camera hardware proof."
+  },
+  "boot_entry_va": "0x40160000",
+  "code_cave_exec_va": "0x401a0000",
+  "mailbox_ram_va": "0x40300000",
+  "magic_begin": "0x5a524f47",
+  "self_test_rc": 0,
+  "check_6k_rc": 0,
+  "check_4k_rc": 0,
+  "active_6k_3x2": [
+    6048,
+    4032
+  ],
+  "stored_6k_3x2": [
+    6060,
+    4040
+  ],
+  "preview_3x2": [
+    1920,
+    1280
+  ],
+  "r3d_resource80_pool": {
+    "total_bytes": 1086873600,
+    "slot_bytes": 9057280,
+    "slot_count": 120
+  },
+  "nraw_6k_high_budget_cap": {
+    "effective_factor_index": 8,
+    "capped_frame_bytes": 7650816,
+    "fits_7763456_ring_slot": true
+  },
+  "atomic_ldaxrh_stlxrh_table_swap": {
+    "area3_readout_rows": 4040,
+    "active_6k_rows": 4032,
+    "active_6k_top": 4
+  },
+  "full_15hook_12record_fenestra_pipeline_on_aarch64_rc": 0,
+  "c200_qualification_harness_on_aarch64_rc": 0,
+  "virtual_opengate_wlm_card_module_and_battery_pull": {
+    "wlm_card_test_rc": 0,
+    "wlm_512b_append_chunks_uploaded": 37,
+    "wlm_6k_3x2_active_height_in_ram": 4032,
+    "wlm_committed_mode_count": 1,
+    "wlm_uploaded_config_bytes": 18880,
+    "wlm_4k_mode_disabled_until_traced": true,
+    "battery_pull_power_cycle_restored_stock_16x9_height": 3402
+  },
+  "magic_done": "0x444f4e45"
+}

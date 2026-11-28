@@ -34,12 +34,14 @@
 To keep this repo free of third-party clones and proprietary binaries, `.gitignore` excludes `references/`, `emulator/zr-qemu/`, `firmware/original/*.bin`, `firmware/unpacked/*`, and `*.key`. Clone the upstream open-source references locally:
 
 ```bash
-git clone https://github.com/WonderLantern/Fenestra.git references/Fenestra
-git clone https://github.com/RdWing/z63patch.git references/z63patch
-git clone https://github.com/XinmiaoZhao/NikonFirmwarePatch.git references/NikonFirmwarePatch
-git clone https://github.com/WonderLantern/nikon-fw-key-tool.git references/nikon-fw-key-tool
-git clone https://github.com/WonderLantern/zr-qemu.git emulator/zr-qemu
+git clone https://github.com/WonderLantern/Fenestra.git references/Fenestra && git -C references/Fenestra checkout f1c9e089b3c5ee8ae3461b4ae15761e1024c511c
+git clone https://github.com/RdWing/z63patch.git references/z63patch && git -C references/z63patch checkout 7807aab42694227d0e7e5012d3b974272e7c266b
+git clone https://github.com/XinmiaoZhao/NikonFirmwarePatch.git references/NikonFirmwarePatch && git -C references/NikonFirmwarePatch checkout 8ef50cbc30fce8a0633eed94e04a4a051d036e07
+git clone https://github.com/WonderLantern/nikon-fw-key-tool.git references/nikon-fw-key-tool && git -C references/nikon-fw-key-tool checkout 33426e892afd329a3b366b73776bcf53b9ac4ee8
+git clone https://github.com/WonderLantern/zr-qemu.git emulator/zr-qemu && git -C emulator/zr-qemu checkout a188b3726b91eab6ae7ea217d0550f62887d10cf
 ```
+
+Latest saved emulator verification output (with repo, `Fenestra`, and `zr-qemu` commit IDs): [`analysis/ghidra/qemu_aarch64_verification_result.json`](analysis/ghidra/qemu_aarch64_verification_result.json).
 
 ---
 

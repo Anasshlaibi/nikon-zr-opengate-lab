@@ -23,7 +23,9 @@ What this proves on the live emulated Nikon ZR AArch64 CPU:
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import shutil
 import socket
 import struct
 import subprocess
@@ -32,7 +34,37 @@ import time
 
 LAB_ROOT = pathlib.Path(__file__).resolve().parent.parent
 UNPACKED_DIR = LAB_ROOT / "firmware" / "unpacked"
-QEMU_BIN = pathlib.Path("/home/helios_neo_16/wonderlantern-zr-build/build/qemu-system-aarch64")
+QEMU_RESULT_JSON = LAB_ROOT / "analysis" / "ghidra" / "qemu_aarch64_verification_result.json"
+PINNED_FENESTRA_COMMIT = "f1c9e089b3c5ee8ae3461b4ae15761e1024c511c"
+PINNED_ZR_QEMU_COMMIT = "a188b3726b91eab6ae7ea217d0550f62887d10cf"
+
+
+def resolve_qemu_bin() -> pathlib.Path:
+    env_bin = os.environ.get("ZR_QEMU_BIN")
+    if env_bin and pathlib.Path(env_bin).exists():
+        return pathlib.Path(env_bin)
+    default_bin = pathlib.Path("/home/helios_neo_16/wonderlantern-zr-build/build/qemu-system-aarch64")
+    if default_bin.exists():
+        return default_bin
+    on_path = shutil.which("qemu-system-aarch64")
+    if on_path:
+        return pathlib.Path(on_path)
+    return default_bin
+
+
+def git_head(repo_dir: pathlib.Path) -> str:
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return out
+    except Exception:
+        return "unknown"
+
+
+QEMU_BIN = resolve_qemu_bin()
 
 BOOT_ASM = r"""
 .section .text.boot, "ax"
@@ -109,7 +141,7 @@ typedef struct {
     uint32_t wlm_append_chunks;     /* 37 (512B chunks uploaded by 1-mode opengate.wlm) */
     uint32_t wlm_6k_active_h;       /* 4032 (6K 3:2 active height after opengate.wlm commit) */
     uint32_t wlm_cfg_count;         /* 1 (4K disabled until stock 4K records traced) */
-    uint32_t wlm_cfg_bytes;         /* 18760 == fx_video_configuration_bytes(1) */
+    uint32_t wlm_cfg_bytes;         /* 18880 == fx_video_configuration_bytes(1) */
     uint32_t battery_pull_restored_h;/* 3402 (stock 16:9 height restored immediately on battery pull!) */
     uint32_t magic_done;            /* 0x444F4E45 'DONE' */
 } zr_qemu_mailbox_t;
@@ -392,6 +424,14 @@ def run_aarch64_in_nikon_zr_qemu() -> dict:
             "DO_NOT_FLASH": True,
             "emulator_only": True,
             "machine": "nikon-zr-lab (qemu-system-aarch64 -accel tcg)",
+            "reproducibility": {
+                "repo_commit": git_head(LAB_ROOT),
+                "fenestra_commit": git_head(fenestra_root),
+                "fenestra_pinned_commit": PINNED_FENESTRA_COMMIT,
+                "zr_qemu_commit": git_head(LAB_ROOT / "emulator" / "zr-qemu"),
+                "zr_qemu_pinned_commit": PINNED_ZR_QEMU_COMMIT,
+                "note": "Reported pass inside nikon-zr-lab TCG emulator with mock C1.10 stock producers; not real camera hardware proof.",
+            },
             "boot_entry_va": "0x40160000",
             "code_cave_exec_va": "0x401a0000",
             "mailbox_ram_va": "0x40300000",
@@ -451,7 +491,9 @@ def run_aarch64_in_nikon_zr_qemu() -> dict:
             "active_6k_rows": 4032,
             "active_6k_top": 4,
         }
-        print(json.dumps(result, indent=2))
+        out_text = json.dumps(result, indent=2) + "\n"
+        QEMU_RESULT_JSON.write_text(out_text, encoding="utf-8")
+        print(out_text, end="")
         return result
 
 

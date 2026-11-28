@@ -36,7 +36,7 @@ enum {
 #define ZR_FX_CAPTURE_CODEC_R3D 1U
 
 /*
- * Pinned Nikon ZR C1.10 / C1.11 capture hook table in code cave 0x401a0000
+ * Pinned Nikon ZR C 1.10 (`zr-c110`, UNVERIFIED in C 2.00) capture hook table
  */
 const zr_opengate_hooks_t zr_c110_verified_hooks = {
     .rtos_load_base          = ZR_ROM_LOAD_BASE,
